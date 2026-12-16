@@ -31,6 +31,10 @@ BAD_WORDS = ["live", "remix", "inst", "karaoke", "acoustic", "ver.", "version", 
 
 yt = YTMusic(language="ko", location="KR")
 
+# 브라우저 플레이어에서 오류 101·150(외부 재생 금지)이 난 영상. 서버에서는 판별이 안 돼서 브라우저 검사 결과를 적어 둔다
+BLOCKED_FILE = DATA / "blocked.txt"
+BLOCKED = set(BLOCKED_FILE.read_text(encoding="utf-8").split()) if BLOCKED_FILE.exists() else set()
+
 
 def norm(s):
     """비교용: 소문자, 글자·숫자·한글만 남김."""
@@ -223,7 +227,7 @@ def find_song(song, artist_aliases):
             else:  # 개수가 다르면 재생목록 제목으로 다시 맞춘다
                 j = find_track([{"title": t} for _, t in items], targets, allowed, tier)
                 vid = items[j][0] if j is not None else None
-            if not vid:
+            if not vid or vid in BLOCKED:
                 continue
             oe = oembed(vid)
             if not oe["ok"]:

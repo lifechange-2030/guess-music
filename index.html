@@ -218,7 +218,8 @@ function decadeLabel(d) { return `${String(d).slice(2)}년대`; }
 function yearsWithSongs() { return [...new Set(SONGS.map((s) => s.year))].sort((a, b) => a - b); }
 
 function filtered() {
-  return SONGS.filter((s) =>
+  const blocked = new Set(JSON.parse(localStorage.getItem('gm.blocked') || '[]'));
+  return SONGS.filter((s) => !blocked.has(s.id) &&
     (sel.genres.size === 0 || s.genres.some((g) => sel.genres.has(g))) &&
     (sel.years.size === 0 || sel.years.has(s.year)));
 }
@@ -482,11 +483,28 @@ window.onYouTubeIframeAPIReady = () => {
         clearTimeout(watchdog);
         clip = null;
         setPlayIcon('play');
-        $('gameWarn').textContent = `이 곡은 재생할 수 없어요 (오류 ${e.data}). 건너뛰기를 눌러 주세요.`;
+        if (unlocked === 'pending') unlocked = false;
+        replaceBrokenSong(e.data);
       },
     },
   });
 };
+
+// 외부 재생이 막힌 곡(오류 101·150)은 같은 조건의 안 나온 곡으로 바꾸고, 다음부터 안 나오게 기억한다
+function replaceBrokenSong(code) {
+  if (!game || $('game').classList.contains('on') === false) return;
+  const bad = cur();
+  const blocked = JSON.parse(localStorage.getItem('gm.blocked') || '[]');
+  if (!blocked.includes(bad.id)) localStorage.setItem('gm.blocked', JSON.stringify([...blocked, bad.id]));
+  const used = new Set(game.list.map((s) => s.id));
+  const spare = shuffle(filtered().filter((s) => !used.has(s.id)))[0];
+  if (spare && game.tries.length === 0) {
+    game.list[game.i] = spare;
+    $('gameWarn').textContent = '재생할 수 없는 곡이라 다른 곡으로 바꿨어요. 다시 눌러 주세요.';
+  } else {
+    $('gameWarn').textContent = `이 곡은 재생할 수 없어요 (오류 ${code}). 건너뛰기를 눌러 주세요.`;
+  }
+}
 
 // 음소거로 잠깐 재생했다 멈춰서 아이폰의 소리 잠금을 푼다 (테스트 페이지에서 확인한 방식 A)
 function unlock() {
