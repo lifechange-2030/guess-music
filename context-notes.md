@@ -76,3 +76,6 @@
 - 결과: 292곡 중 284곡. 못 찾은 곡(공식 음원 없음 추정): 서태지와 아이들 난 알아요·하여가, 트와이스 OOH-AHH하게, 에일리 첫눈처럼…, Celine Dion My Heart Will Go On, Black Eyed Peas I Gotta Feeling, Billie Eilish BIRDS OF A FEATHER. 박효신 눈의 꽃은 다른 채널 업로드라 뺌.
 - **외부 재생 금지(오류 150)는 사이트 주소에 따라 다름.** 127.0.0.1에서는 곡 대부분이 오류 150, GitHub Pages(https)에서는 같은 곡이 재생됨. 로컬 테스트로 재생 가능 여부를 판단하면 안 됨. oEmbed·watch 페이지의 playableInEmbed로도 판별 안 됨.
   → 게임에서 오류 150이 나면 같은 조건의 다른 곡으로 자동 교체하고 localStorage에 기억. `data/blocked.txt`에 적은 ID는 빌드 때 건너뜀.
+- 브라우저 테스트(GitHub Pages, 2026-12-16): 2초 클립 2.006초, 3초 클립 3.014초에서 멈춤. 다음 곡은 다시 누르지 않아도 재생. 같은 가수 오답 → "가수는 맞음", 후보를 고르지 않고 제출하면 첫 후보로 채점, 6번 실패 → 0점, 결과 화면 정상.
+- 표지: hqdefault.jpg는 4:3 안에 16:9 영상, 그 가운데 정사각형 앨범아트. background-size 178%로 확대해 검은 테두리를 잘라냄.
+- 검사할 때 플레이어를 여러 개 동시에 띄우면 YouTube가 시간 초과를 냄. 한 번에 하나씩만.

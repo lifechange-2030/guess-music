@@ -89,7 +89,9 @@
 
   /* 정답 공개 */
   .reveal { text-align: center; margin-top: 20px; }
-  .reveal img { width: 220px; height: 220px; object-fit: cover; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); background: var(--surface); }
+  /* 썸네일은 4:3 안에 16:9 영상, 그 가운데 정사각형 앨범아트가 있어서 확대해 테두리를 잘라낸다 */
+  .art { background: var(--surface) center / 178% auto no-repeat; }
+  .reveal .art { width: 220px; height: 220px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .reveal .t { font-size: 24px; font-weight: 700; margin: 18px 0 4px; }
   .reveal .a { color: var(--sub); font-size: 16px; }
   .reveal .pts { margin: 16px 0 22px; font-size: 18px; font-weight: 700; }
@@ -98,7 +100,7 @@
   /* 결과 */
   .big { font-size: 24px; font-weight: 700; margin: 6px 0 20px; }
   .result-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #222; }
-  .result-row img { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; }
+  .result-row .art { width: 44px; height: 44px; border-radius: 4px; flex: none; }
   .result-row .info { flex: 1; min-width: 0; }
   .result-row .info div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .result-row .p { font-weight: 700; font-size: 14px; }
@@ -152,7 +154,7 @@
   <section id="reveal" class="screen">
     <div class="topbar"><span id="revealRound"></span><b id="revealScore"></b></div>
     <div class="reveal">
-      <img id="revealImg" alt="">
+      <div class="art" id="revealImg"></div>
       <div class="t" id="revealTitle"></div>
       <div class="a" id="revealArtist"></div>
       <div class="pts" id="revealPts"></div>
@@ -430,7 +432,7 @@ function finishRound(correct) {
   game.results.push({ s, pts });
   $('revealRound').textContent = `${game.i + 1} / ${game.list.length}곡`;
   $('revealScore').textContent = `${game.score.toLocaleString()}점`;
-  $('revealImg').src = `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`;
+  $('revealImg').style.backgroundImage = `url(https://i.ytimg.com/vi/${s.id}/hqdefault.jpg)`;
   $('revealTitle').textContent = s.title;
   $('revealArtist').textContent = `${s.artist} · ${s.year}`;
   const p = $('revealPts');
@@ -453,7 +455,7 @@ function showResult() {
   $('finalScore').textContent = `${game.score.toLocaleString()}점`;
   $('resultList').innerHTML = game.results.map(({ s, pts }) => `
     <div class="result-row">
-      <img src="https://i.ytimg.com/vi/${s.id}/default.jpg" alt="">
+      <div class="art" style="background-image:url(https://i.ytimg.com/vi/${s.id}/default.jpg)"></div>
       <div class="info"><div>${esc(s.title)}</div><div class="small">${esc(s.artist)} · ${s.year}</div></div>
       <div class="p ${pts ? '' : 'zero'}">${pts ? '+' + pts.toLocaleString() : '0'}</div>
     </div>`).join('');
