@@ -43,6 +43,8 @@ def norm(s):
 
 def variants(s):
     """비교할 형태들: 전체, 괄호 뺀 것, 괄호 안, 한글만·영문만 ('Hug 포옹' → hug, 포옹)."""
+    # 피처링·프로듀서 괄호는 곡마다 겹칠 수 있어 비교에서 뺀다 ('(Prod. GroovyRoom)'이 다른 곡과 맞던 문제)
+    s = re.sub(r"\s*[\(\[](?:feat|ft|prod|with)\b[^\)\]]*[\)\]]", "", s, flags=re.I)
     out = {norm(s), norm(re.sub(r"\s*[\(\[].*?[\)\]]", "", s))}
     out |= {norm(x) for x in re.findall(r"[\(\[](.*?)[\)\]]", s)}
     ko = re.sub(r"[^가-힣]", "", s)
