@@ -13,7 +13,6 @@
   select, input, button { font-size: 16px; }
   select, input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 8px; background: #222; color: #eee; border: 1px solid #444; border-radius: 8px; }
   button { padding: 12px 14px; border: 0; border-radius: 10px; background: #2d6cdf; color: #fff; margin: 4px 4px 4px 0; }
-  button:disabled { background: #444; color: #888; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   #status { padding: 10px; border-radius: 8px; background: #222; margin: 8px 0; }
   /* 방식 B: 버튼 모양 위에 투명한 플레이어를 겹쳐 둔다 */
@@ -24,6 +23,8 @@
   #tapZone.unlocked #tapFace { background: #444; }
   #tapZone.unlocked #playerBox { pointer-events: none; }
   body.showPlayer #playerBox { opacity: 1; }
+  #suggest button { display: block; width: 100%; text-align: left; background: #222; border: 1px solid #333; margin: 2px 0; }
+  #guessResult { font-size: 18px; margin: 6px 0; }
   #log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; background: #000; padding: 8px; border-radius: 8px; max-height: 45vh; overflow-y: auto; }
   label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px 4px 0; }
 </style>
@@ -32,11 +33,7 @@
 <h1>YouTube 숨김 재생 테스트</h1>
 
 <h2>1. 곡 고르기</h2>
-<select id="preset">
-  <option value="n2AsXQtK8aA">김건모 - 잘못된 만남 (공식 음원)</option>
-  <option value="XZuM4zFg-60">Metallica - Enter Sandman (공식 음원)</option>
-  <option value="D1PvIWdJ8xo">아이유 - Blueming (뮤직비디오)</option>
-</select>
+<select id="preset"></select>
 <input id="custom" type="text" placeholder="또는 YouTube 링크/ID 붙여넣기">
 <div class="row">
   <label>시작 위치(초) <input id="start" type="number" value="0" min="0" step="0.5" style="width:70px"></label>
@@ -51,11 +48,17 @@
 </div>
 <div class="row">
   <label><input id="showPlayer" type="checkbox"> 플레이어 보이기</label>
+  <label><input id="cover" type="checkbox" checked> 잠금화면 제목 가리기</label>
 </div>
 
 <div id="status">플레이어 불러오는 중…</div>
 
 <h2>3. 클립 재생</h2>
+<div class="row">
+  끊는 방식
+  <label><input type="radio" name="cut" value="end" checked> 플레이어가 멈춤</label>
+  <label><input type="radio" name="cut" value="timer"> 타이머</label>
+</div>
 <div class="row" id="clips">
   <button data-d="0.1">0.1초</button>
   <button data-d="0.5">0.5초</button>
@@ -65,17 +68,37 @@
 </div>
 <button id="nextBtn">다음 곡 (터치 없이 불러와서 재생 준비)</button>
 
+<h2>4. 정답 맞히기</h2>
+<input id="guess" type="text" placeholder="제목이나 가수 (한글/영어, 오타 괜찮음)" autocomplete="off">
+<div id="suggest"></div>
+<div id="guessResult"></div>
+
 <h2>기록</h2>
 <button id="copyBtn">기록 복사</button>
 <div id="log"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const STATE = { '-1': '시작 전', 0: '끝', 1: '재생 중', 2: '일시정지', 3: '버퍼링', 5: '준비됨' };
 const T0 = performance.now();
+
+// 테스트용 곡 목록. id가 없는 곡은 자동완성 후보(오답 보기)로만 쓴다
+const SONGS = [
+  { id: 'n2AsXQtK8aA', title: '잘못된 만남', artist: '김건모', aliases: ['Wrongful Meeting', 'Kim Gun Mo'], label: '공식 음원' },
+  { id: 'XZuM4zFg-60', title: 'Enter Sandman', artist: 'Metallica', aliases: ['메탈리카', '엔터 샌드맨'], label: '공식 음원' },
+  { id: 'D1PvIWdJ8xo', title: 'Blueming', artist: '아이유', aliases: ['블루밍', 'IU'], label: '뮤직비디오' },
+  { title: '핑계', artist: '김건모', aliases: ['Kim Gun Mo'] },
+  { title: '좋은 날', artist: '아이유', aliases: ['Good Day', 'IU'] },
+  { title: 'Master of Puppets', artist: 'Metallica', aliases: ['메탈리카'] },
+  { title: 'Levitating', artist: 'Dua Lipa', aliases: ['두아 리파'] },
+];
+const PLAYABLE = SONGS.filter((s) => s.id);
+
 let player;
+let curId = PLAYABLE[0].id;
 let mode = 'idle';      // idle | priming | ready | clip
-let clip = null;        // { dur, playingAt, timer }
+let clip = null;        // { dur, cut, playingAt, pressedAt, timer }
 let watchdog = null;
 
 function log(msg) {
@@ -85,23 +108,34 @@ function log(msg) {
 }
 function setStatus(msg) { $('status').textContent = msg; }
 function startAt() { return parseFloat($('start').value) || 0; }
+function cutMode() { return document.querySelector('input[name=cut]:checked').value; }
+function ready() { return player && player.playVideo; }
 
-function currentId() {
+for (const s of PLAYABLE) $('preset').add(new Option(`${s.artist} - ${s.title} (${s.label})`, s.id));
+
+function chosenId() {
   const raw = $('custom').value.trim();
   if (!raw) return $('preset').value;
   const m = raw.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
   return m ? m[1] : raw;
 }
 
+// 파일을 바로 열면(data:, file:) 주소가 없어 YouTube 플레이어가 뜨지 않는다
+if (!/^https?:$/.test(location.protocol)) {
+  setStatus(`이 페이지는 ${location.protocol} 로 열려서 플레이어가 동작하지 않아요. http(s) 주소로 열어 주세요.`);
+}
+
 // YouTube IFrame API 불러오기
 const tag = document.createElement('script');
 tag.src = 'https://www.youtube.com/iframe_api';
+tag.onerror = () => { log('YouTube API 스크립트를 불러오지 못함'); setStatus('YouTube API를 불러오지 못했어요.'); };
 document.head.appendChild(tag);
+setTimeout(() => { if (!ready()) log('⚠ 10초가 지나도 플레이어가 준비되지 않음'); }, 10000);
 
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('player', {
-    videoId: currentId(),
-    playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, origin: location.origin, start: Math.floor(startAt()) },
+    videoId: curId,
+    playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, origin: location.origin },
     events: {
       onReady: () => { log('플레이어 준비됨'); setStatus('플레이어 준비됨. 2단계에서 소리를 켜 주세요.'); },
       onStateChange: onState,
@@ -126,10 +160,14 @@ function onState(e) {
       finishPrime();
     } else if (mode === 'clip' && clip && !clip.playingAt) {
       clip.playingAt = performance.now();
-      // '재생 중' 알림이 늦게 오므로 이미 재생된 만큼 빼고 남은 시간만 기다린다
-      const remain = Math.max(0, startAt() + clip.dur - player.getCurrentTime());
-      clip.timer = setTimeout(stopClip, remain * 1000);
+      if (clip.cut === 'timer') {
+        // '재생 중' 알림이 늦게 오므로 이미 재생된 만큼 빼고 남은 시간만 기다린다
+        const remain = Math.max(0, startAt() + clip.dur - player.getCurrentTime());
+        clip.timer = setTimeout(() => { player.pauseVideo(); finishClip(); }, remain * 1000);
+      }
     }
+  } else if (e.data === YT.PlayerState.ENDED && mode === 'clip' && clip && clip.cut === 'end') {
+    finishClip();
   }
 }
 
@@ -165,55 +203,90 @@ function armWatchdog(what) {
 function playClip(dur) {
   if (mode !== 'ready') { log('아직 준비 안 됨. 2단계를 먼저 하세요.'); return; }
   mode = 'clip';
-  clip = { dur, playingAt: 0, timer: null, pressedAt: performance.now() };
+  clip = { dur, cut: cutMode(), playingAt: 0, timer: null, pressedAt: performance.now() };
   player.unMute();
-  // 이미 시작 위치에 멈춰 있으면 다시 찾지 않는다 (불필요한 버퍼링 방지)
-  if (Math.abs(player.getCurrentTime() - startAt()) > 0.05) player.seekTo(startAt(), true);
-  player.playVideo();
+  if (clip.cut === 'end') {
+    // Suyooo/youtube-heardle 방식: 끝 지점을 지정해 플레이어가 스스로 멈추게 한다
+    player.loadVideoById({ videoId: curId, startSeconds: startAt(), endSeconds: startAt() + dur });
+  } else {
+    // 이미 시작 위치에 멈춰 있으면 다시 찾지 않는다 (불필요한 버퍼링 방지)
+    if (Math.abs(player.getCurrentTime() - startAt()) > 0.05) player.seekTo(startAt(), true);
+    player.playVideo();
+  }
   armWatchdog(`${dur}초 클립`);
 }
 
-function stopClip() {
-  player.pauseVideo();
+function finishClip() {
   const c = clip;
-  const wall = (performance.now() - c.playingAt) / 1000;
-  const delay = (c.playingAt - c.pressedAt) / 1000;
-  // 일시정지 후 위치를 읽어 실제로 재생된 길이를 추정
+  const wall = c.playingAt ? (performance.now() - c.playingAt) / 1000 : 0;
+  const delay = c.playingAt ? (c.playingAt - c.pressedAt) / 1000 : 0;
+  // 멈춘 뒤 위치를 읽어 실제로 재생된 길이를 추정
   setTimeout(() => {
     const played = player.getCurrentTime() - startAt();
-    log(`▶ 요청 ${c.dur}초 | 실제 재생 ${played.toFixed(2)}초 | 재생 알림 후 ${wall.toFixed(2)}초 | 버튼→재생 알림 ${delay.toFixed(2)}초`);
-    player.seekTo(startAt(), true);
+    const how = c.cut === 'end' ? '플레이어 멈춤' : '타이머';
+    log(`▶ [${how}] 요청 ${c.dur}초 | 실제 재생 ${played.toFixed(2)}초 | 재생 알림 후 ${wall.toFixed(2)}초 | 버튼→재생 알림 ${delay.toFixed(2)}초`);
+    // 끝 지점 없이 시작 위치로 다시 걸어 둔다
+    if (c.cut === 'end') player.cueVideoById({ videoId: curId, startSeconds: startAt() });
+    else player.seekTo(startAt(), true);
     mode = 'ready';
   }, 400);
 }
 
+function switchSong(id) {
+  curId = id;
+  $('guess').value = '';
+  $('suggest').innerHTML = '';
+  $('guessResult').textContent = '';
+  player.cueVideoById({ videoId: id, startSeconds: startAt() });
+}
+
+// ── 잠금화면 제목 가리기 ──
+// YouTube 플레이어가 잠금화면·제어센터에 곡 제목을 띄우므로, 무음 오디오를 함께 틀고 표시 정보를 덮어쓴다
+const silent = new Audio('silence.wav');
+silent.loop = true;
+function startCover() {
+  if (!$('cover').checked) return;
+  silent.play().catch((err) => log(`무음 오디오 재생 실패: ${err.name}`));
+}
+setInterval(() => {
+  if ($('cover').checked && 'mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: '노래 맞히기', artist: '정답은 비밀' });
+  }
+}, 500);
+$('cover').onchange = (e) => { if (!e.target.checked) silent.pause(); };
+
+// ── 버튼 ──
 $('unlockA').onclick = () => {
-  if (!player || !player.playVideo) return log('플레이어가 아직 없음');
+  if (!ready()) return log('플레이어가 아직 없음');
+  startCover();
   prime('방식 A 버튼');
 };
 
 $('clips').onclick = (e) => {
   const d = e.target.dataset.d;
-  if (d) playClip(parseFloat(d));
+  if (!d) return;
+  startCover();
+  playClip(parseFloat(d));
 };
 
 $('loadBtn').onclick = () => {
-  const id = currentId();
+  if (!ready()) return log('플레이어가 아직 없음');
+  const id = chosenId();
   log(`곡 불러오기: ${id}`);
   mode = 'idle';
   $('tapZone').classList.remove('unlocked');
-  player.cueVideoById({ videoId: id, startSeconds: startAt() });
+  switchSong(id);
   setStatus('곡을 불러왔어요. 2단계에서 소리를 켜 주세요.');
 };
 
 // 터치 없이 다음 곡을 불러와 준비만 시킨다 (두 번째 곡부터 자동 재생이 되는지 확인)
 $('nextBtn').onclick = () => {
+  if (!ready()) return log('플레이어가 아직 없음');
   const sel = $('preset');
   sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
   $('custom').value = '';
-  const id = sel.value;
   log(`다음 곡: ${sel.options[sel.selectedIndex].text}`);
-  player.cueVideoById({ videoId: id, startSeconds: startAt() });
+  switchSong(sel.value);
   // 버튼 클릭과 분리하려고 일부러 1초 뒤에 준비 (실제 게임에서 자동으로 넘어가는 상황 흉내)
   setTimeout(() => prime('다음 곡, 터치 없이'), 1000);
 };
@@ -224,6 +297,37 @@ $('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText($('log').textContent); setStatus('기록을 복사했어요.'); }
   catch { setStatus('복사 실패. 기록을 길게 눌러 직접 복사해 주세요.'); }
 };
+
+// ── 정답 자동완성 (Fuse.js 퍼지 검색) ──
+const fuse = window.Fuse
+  ? new Fuse(SONGS, { keys: ['title', 'artist', 'aliases'], threshold: 0.4, ignoreLocation: true })
+  : null;
+if (!fuse) log('Fuse.js를 불러오지 못함');
+
+$('guess').oninput = () => {
+  const q = $('guess').value.trim();
+  $('suggest').innerHTML = '';
+  if (!q || !fuse) return;
+  for (const { item } of fuse.search(q).slice(0, 5)) {
+    const b = document.createElement('button');
+    b.textContent = `${item.title} - ${item.artist}`;
+    b.onclick = () => checkGuess(item);
+    $('suggest').appendChild(b);
+  }
+};
+
+function checkGuess(item) {
+  const answer = SONGS.find((s) => s.id === curId);
+  $('suggest').innerHTML = '';
+  $('guess').value = `${item.title} - ${item.artist}`;
+  let msg;
+  if (!answer) msg = '목록에 없는 곡이라 채점할 수 없어요.';
+  else if (item === answer) msg = '🎉 정답!';
+  else if (item.artist === answer.artist) msg = '가수는 맞았어요. 곡이 달라요.';
+  else msg = '❌ 틀렸어요.';
+  $('guessResult').textContent = msg;
+  log(`정답 입력: ${item.title} - ${item.artist} → ${msg}`);
+}
 
 log(navigator.userAgent);
 </script>
