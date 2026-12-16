@@ -86,6 +86,7 @@
   #suggest button span { color: var(--sub); font-size: 13px; }
   .btnrow { display: flex; gap: 8px; margin-top: 10px; }
   .btnrow .pill { flex: 1; }
+  .btnrow #dunnoBtn { flex: 0 0 auto; width: auto; padding-left: 18px; padding-right: 18px; }
 
   /* 정답 공개 */
   .reveal { text-align: center; margin-top: 20px; }
@@ -144,6 +145,7 @@
       <div id="suggest"></div>
     </div>
     <div class="btnrow">
+      <button class="pill outline" id="dunnoBtn">몰라</button>
       <button class="pill outline" id="skipBtn">건너뛰기</button>
       <button class="pill white" id="submitBtn">제출</button>
     </div>
@@ -388,6 +390,8 @@ function giveUpOrNext(kind, text) {
 }
 
 $('skipBtn').onclick = () => giveUpOrNext('skip', '건너뜀');
+// 모르는 곡: 남은 기회를 쓰지 않고 바로 정답을 보여 준다 (0점)
+$('dunnoBtn').onclick = () => finishRound(false);
 
 $('submitBtn').onclick = () => {
   if (!picked) {
