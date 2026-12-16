@@ -24,3 +24,12 @@
   - '재생 중' 알림이 실제 재생보다 최대 0.3초 늦게 와서, 타이머를 알림 시점이 아니라 영상 위치 기준으로 계산하게 바꿈.
   - 클립 전에 같은 위치로 다시 seek하면 매번 버퍼링이 생겨서, 이미 시작 위치면 seek하지 않음.
 - 테스트 영상: 김건모 n2AsXQtK8aA, Metallica XZuM4zFg-60 (둘 다 Topic). 아이유 Topic은 일반 검색에 안 나와서 뮤직비디오 D1PvIWdJ8xo로 대체.
+
+## GitHub 비슷한 프로젝트 조사 (2026-12-16)
+- Suyooo/youtube-heardle (GPL-3.0): 빌드 없는 정적 HTML + YouTube IFrame API. 우리 구조와 가장 비슷함.
+  - 클립 끊기를 타이머가 아니라 `cueVideoById({videoId, endSeconds})`로 플레이어에 맡김 → 0.1초 정확도 개선 후보.
+  - 스포일러 문제: YouTube 플레이어가 잠금화면·제어센터에 곡 제목(MediaSession)을 띄움. 무음 mp3를 반복 재생하며 MediaSession 정보를 덮어쓰는 우회책을 씀 (브라우저에 따라 안 됨).
+  - 정답 자동완성에 Fuse.js(퍼지 검색) 사용.
+- carlosverissimo3001/sopranino: 0.1초부터 시작하는 게임, Deezer 미리듣기, 풀스택(NestJS·Postgres·Redis). 라이선스 없음 → 코드 재사용 불가, 아이디어만.
+- Brainicism/KMQ_Discord (GPL-3.0): K-pop 맞히기. Daisuki K-pop 뮤직비디오 DB(한글 제목 + YouTube 링크)를 씀 → K-pop 곡 목록 출처 후보.
+- CZ140/Kpopdle: K-pop 2,530곡, Deezer 미리듣기, 라이선스 없음.
