@@ -166,6 +166,8 @@ function onState(e) {
         clip.timer = setTimeout(() => { player.pauseVideo(); finishClip(); }, remain * 1000);
       }
     }
+  } else if (e.data === YT.PlayerState.CUED && mode === 'clip' && clip && clip.cut === 'end' && !clip.playingAt) {
+    player.playVideo();
   } else if (e.data === YT.PlayerState.ENDED && mode === 'clip' && clip && clip.cut === 'end') {
     finishClip();
   }
@@ -197,6 +199,8 @@ function armWatchdog(what) {
     const s = player.getPlayerState();
     log(`⚠ ${what}: 3초 동안 재생이 시작되지 않음 (상태=${STATE[s] ?? s}). 터치가 필요할 수 있음`);
     setStatus(`${what} 실패: 재생이 시작되지 않았어요.`);
+    // 클립 실패로 멈춰 있지 않게 다시 시도할 수 있는 상태로 돌린다
+    if (mode === 'clip') mode = 'ready';
   }, 3000);
 }
 
@@ -206,8 +210,9 @@ function playClip(dur) {
   clip = { dur, cut: cutMode(), playingAt: 0, timer: null, pressedAt: performance.now() };
   player.unMute();
   if (clip.cut === 'end') {
-    // Suyooo/youtube-heardle 방식: 끝 지점을 지정해 플레이어가 스스로 멈추게 한다
-    player.loadVideoById({ videoId: curId, startSeconds: startAt(), endSeconds: startAt() + dur });
+    // Suyooo/youtube-heardle 방식: 끝 지점을 지정해 플레이어가 스스로 멈추게 한다.
+    // loadVideoById는 크롬 자동재생 규칙에 막혀서, 불러온 뒤(CUED) playVideo를 부른다
+    player.cueVideoById({ videoId: curId, startSeconds: startAt(), endSeconds: startAt() + dur });
   } else {
     // 이미 시작 위치에 멈춰 있으면 다시 찾지 않는다 (불필요한 버퍼링 방지)
     if (Math.abs(player.getCurrentTime() - startAt()) > 0.05) player.seekTo(startAt(), true);
