@@ -24,7 +24,10 @@ CACHE = DATA / "cache"
 CACHE.mkdir(exist_ok=True)
 
 BAD_WORDS = ["live", "remix", "inst", "karaoke", "acoustic", "ver.", "version", "mr", "piano",
-             "cover", "sped up", "slowed", "remake", "멜로디", "연주", "라이브", "리믹스", "리메이크"]
+             "cover", "sped up", "sped-up", "slowed", "remake", "mix", "edit", "remode", "rem/x",
+             "mash up", "mashup", "demo", "dome", "tour", "concert", "medley", "acapella", "a cappella",
+             "orchestra", "dub", "versión", "japanese", "jp ver", "english ver", "chinese",
+             "멜로디", "연주", "라이브", "리믹스", "리메이크", "콘서트"]
 
 yt = YTMusic(language="ko", location="KR")
 
@@ -35,9 +38,14 @@ def norm(s):
 
 
 def variants(s):
-    """원래 문자열과 괄호를 뺀 문자열의 정규화 형태."""
-    base = re.sub(r"\s*[\(\[].*?[\)\]]", "", s)
-    return {v for v in (norm(s), norm(base)) if len(v) >= 1}
+    """비교할 형태들: 전체, 괄호 뺀 것, 괄호 안, 한글만·영문만 ('Hug 포옹' → hug, 포옹)."""
+    out = {norm(s), norm(re.sub(r"\s*[\(\[].*?[\)\]]", "", s))}
+    out |= {norm(x) for x in re.findall(r"[\(\[](.*?)[\)\]]", s)}
+    ko = re.sub(r"[^가-힣]", "", s)
+    en = re.sub(r"[^0-9a-z]", "", s.lower())
+    if len(ko) >= 2 and len(en) >= 2:
+        out |= {ko, en}
+    return {v for v in out if v}
 
 
 def cached(name, fn):
@@ -126,17 +134,32 @@ def has_bad_word(s, allowed):
     return False
 
 
-def find_track(tracks, targets, allowed):
-    """앨범 트랙 중 제목이 맞는 것의 번호. 정확히 같은 것을 먼저, 없으면 포함 관계."""
-    for exact in (True, False):
-        for i, t in enumerate(tracks):
-            if has_bad_word(t["title"], allowed):
-                continue
-            tv = variants(t["title"])
-            for g in targets:
-                for v in tv:
-                    if (g == v) if exact else (len(g) >= 3 and len(v) >= 3 and (g in v or v in g)):
-                        return i
+def title_tier(track_title, targets):
+    """제목이 얼마나 잘 맞는지. 1: 전체가 같음, 2: 변형 중 하나가 같음, 3: 앞이나 뒤가 겹침, None: 안 맞음."""
+    if norm(track_title) in targets:
+        return 1
+    tv = variants(track_title)
+    if tv & targets:
+        return 2
+    for g in targets:
+        for v in tv:
+            short, long_ = sorted((g, v), key=len)
+            if len(short) >= 4 and short != long_ and (long_.startswith(short) or long_.endswith(short)):
+                return 3
+    return None
+
+
+def find_track(tracks, targets, allowed, tier, artist=None, aliases=()):
+    """앨범 트랙 중 제목이 정확히 이 등급으로 맞는 것의 번호.
+    트랙에 가수 정보가 있으면 우리 가수와도 맞아야 한다 (다른 가수의 커버·콜라보 방지)."""
+    for i, t in enumerate(tracks):
+        if has_bad_word(t["title"], allowed):
+            continue
+        t_artists = [a["name"] for a in t.get("artists") or []]
+        if artist and t_artists and not artist_matches(t_artists, artist, aliases):
+            continue
+        if title_tier(t["title"], targets) == tier:
+            return i
     return None
 
 
@@ -179,31 +202,40 @@ def find_song(song, artist_aliases):
     seen = {al["browseId"] for al in candidates}
     extra = [al for al in artist_albums(artist, artist_aliases) if al["browseId"] not in seen]
     extra.sort(key=lambda al: not any(g in norm(al.get("title", "")) for g in targets if len(g) >= 2))
-    candidates += extra[:25]
+    candidates += extra[:40]
 
-    for al in candidates:
-        names = [a["name"] for a in al.get("artists") or []] or [artist]
-        if has_bad_word(al.get("title", ""), allowed):
-            continue
-        album = cached(f"album_{al['browseId']}", lambda: yt.get_album(al["browseId"]))
-        tracks = album.get("tracks") or []
-        idx = find_track(tracks, targets, allowed)
-        if idx is None or not album.get("audioPlaylistId"):
-            continue
-        items = playlist_items(album["audioPlaylistId"])
-        vid = None
-        if len(items) == len(tracks):
-            vid = items[idx][0]
-        else:  # 개수가 다르면 재생목록 제목으로 다시 맞춘다
-            j = find_track([{"title": t} for _, t in items], targets, allowed)
-            vid = items[j][0] if j is not None else None
-        if not vid:
-            continue
-        oe = oembed(vid)
-        if not oe["ok"]:
-            continue
-        return {"id": vid, "yt_title": tracks[idx]["title"], "yt_artist": ", ".join(names),
-                "album": album.get("title"), "author": oe["author"]}
+    # 모든 후보 앨범에서 잘 맞는 등급부터 찾는다. 같은 등급이면 가수 본인 Topic 채널을 우선한다
+    for tier in (1, 2, 3):
+        fallback = None
+        for al in candidates:
+            names = [a["name"] for a in al.get("artists") or []] or [artist]
+            if has_bad_word(al.get("title", ""), allowed):
+                continue
+            album = cached(f"album_{al['browseId']}", lambda: yt.get_album(al["browseId"]))
+            tracks = album.get("tracks") or []
+            idx = find_track(tracks, targets, allowed, tier, artist, artist_aliases)
+            if idx is None or not album.get("audioPlaylistId"):
+                continue
+            items = playlist_items(album["audioPlaylistId"])
+            vid = None
+            if len(items) == len(tracks):
+                vid = items[idx][0]
+            else:  # 개수가 다르면 재생목록 제목으로 다시 맞춘다
+                j = find_track([{"title": t} for _, t in items], targets, allowed, tier)
+                vid = items[j][0] if j is not None else None
+            if not vid:
+                continue
+            oe = oembed(vid)
+            if not oe["ok"]:
+                continue
+            hit = {"id": vid, "yt_title": tracks[idx]["title"], "yt_artist": ", ".join(names),
+                   "album": album.get("title"), "author": oe["author"]}
+            channel = re.sub(r"\s*-\s*Topic$", "", oe["author"])
+            if artist_matches([channel], artist, artist_aliases):
+                return hit
+            fallback = fallback or hit
+        if fallback:
+            return fallback
     return None
 
 

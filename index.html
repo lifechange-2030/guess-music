@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<!-- 노래 맞히기 게임: 장르·연도를 골라 숨긴 YouTube 플레이어로 2~15초 클립을 듣고 곡을 맞힌다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#121212">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>노래 맞히기</title>
+<style>
+  :root {
+    --bg: #121212; --surface: #181818; --control: #1f1f1f; --raised: #252525;
+    --text: #ffffff; --sub: #b3b3b3; --green: #1ed760; --line: #7c7c7c;
+    --wrong: #f3727f; --partial: #ffa42b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: -apple-system, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+    font-size: 16px; line-height: 1.35;
+    padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 24px);
+  }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 24px; font-weight: 700; margin: 0; }
+  .sub { color: var(--sub); font-size: 14px; }
+  .small { font-size: 12px; color: var(--sub); }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .screen { display: none; }
+  .screen.on { display: block; }
+
+  /* 알약 버튼 */
+  .pill { display: block; width: 100%; padding: 14px; border-radius: 9999px; font-size: 15px; font-weight: 700; text-align: center; }
+  .pill.green { background: var(--green); color: #000; }
+  .pill.white { background: #fff; color: #000; }
+  .pill.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .pill:active { transform: scale(0.98); }
+
+  /* 선택 칩 */
+  .label { font-size: 12px; color: var(--sub); margin: 22px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 8px 15px; border-radius: 9999px; background: var(--control); color: var(--sub); font-size: 14px; }
+  .chip.on { background: var(--green); color: #000; font-weight: 700; }
+  .chip.part { color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+  .chip.year { padding: 6px 11px; font-size: 13px; }
+  .linkbtn { background: none; color: var(--sub); font-size: 12px; padding: 0; text-decoration: underline; }
+  #years { margin-top: 12px; display: none; }
+  #years.open { display: block; }
+  .decade-row { margin-bottom: 10px; }
+  .decade-row .small { margin-bottom: 6px; }
+
+  .summary { margin: 24px 0 14px; padding: 14px 16px; border-radius: 8px; background: var(--surface); font-size: 14px; }
+  .summary b { font-weight: 700; }
+  .warn { color: var(--wrong); font-size: 13px; margin-top: 6px; min-height: 1em; }
+
+  /* 게임 화면 */
+  .topbar { display: flex; justify-content: space-between; font-size: 14px; color: var(--sub); }
+  .topbar b { color: var(--text); font-weight: 700; }
+  .play-wrap { display: flex; justify-content: center; margin: 30px 0 26px; }
+  #playBtn { width: 104px; height: 104px; border-radius: 50%; background: var(--green); color: #000; display: flex; align-items: center; justify-content: center; position: relative; }
+  #playBtn svg { width: 38px; height: 38px; }
+  #playBtn.loading::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--green); animation: spin .8s linear infinite; }
+  #playBtn.playing { background: #fff; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .segs { display: flex; gap: 4px; position: relative; }
+  .seg { flex: 1; height: 6px; border-radius: 3px; background: #2a2a2a; }
+  .seg.open { background: var(--sub); }
+  .seg.now { background: var(--green); }
+  .seglabels { display: flex; justify-content: space-between; margin: 7px 0 18px; font-size: 11px; color: var(--sub); }
+  .seglabels span.now { color: var(--green); font-weight: 700; }
+  #progress { height: 2px; background: var(--green); width: 0; margin-top: 6px; border-radius: 1px; }
+
+  .tries { min-height: 0; }
+  .try { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 10px 12px; border-radius: 8px; background: var(--surface); color: var(--sub); margin-bottom: 6px; }
+  .try.wrong { color: var(--wrong); }
+  .try.partial { color: var(--partial); }
+  .try svg { width: 16px; height: 16px; flex: none; }
+
+  .search { position: relative; margin-top: 14px; }
+  #guess { width: 100%; padding: 13px 18px; border-radius: 9999px; border: 0; background: var(--control); color: var(--text); font-size: 16px; box-shadow: inset 0 0 0 1px var(--line); outline: none; }
+  #guess:focus { box-shadow: inset 0 0 0 2px #fff; }
+  #guess::placeholder { color: var(--sub); }
+  #suggest { margin-top: 6px; border-radius: 8px; overflow: hidden; background: var(--raised); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #suggest button { display: block; width: 100%; text-align: left; padding: 11px 14px; background: none; font-size: 15px; border-bottom: 1px solid #2f2f2f; }
+  #suggest button span { color: var(--sub); font-size: 13px; }
+  .btnrow { display: flex; gap: 8px; margin-top: 10px; }
+  .btnrow .pill { flex: 1; }
+
+  /* 정답 공개 */
+  .reveal { text-align: center; margin-top: 20px; }
+  .reveal img { width: 220px; height: 220px; object-fit: cover; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); background: var(--surface); }
+  .reveal .t { font-size: 24px; font-weight: 700; margin: 18px 0 4px; }
+  .reveal .a { color: var(--sub); font-size: 16px; }
+  .reveal .pts { margin: 16px 0 22px; font-size: 18px; font-weight: 700; }
+  .reveal .pts.zero { color: var(--sub); font-weight: 400; }
+
+  /* 결과 */
+  .big { font-size: 24px; font-weight: 700; margin: 6px 0 20px; }
+  .result-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #222; }
+  .result-row img { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; }
+  .result-row .info { flex: 1; min-width: 0; }
+  .result-row .info div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result-row .p { font-weight: 700; font-size: 14px; }
+  .result-row .p.zero { color: var(--sub); font-weight: 400; }
+
+  /* 숨긴 플레이어: 아이폰은 완전히 숨기면 재생을 막을 수 있어 투명하게만 둔다 */
+  #playerBox { position: fixed; left: 0; bottom: 0; width: 200px; height: 113px; opacity: 0.01; pointer-events: none; z-index: -1; }
+</style>
+</head>
+<body>
+<main>
+  <!-- 시작 화면 -->
+  <section id="home" class="screen on">
+    <h1>노래 맞히기</h1>
+    <div class="sub">2초 듣고 맞혀 보세요</div>
+
+    <div class="label">장르</div>
+    <div class="chips" id="genreChips"></div>
+
+    <div class="label"><span>연대</span><button class="linkbtn" id="yearToggle">연도별로 고르기</button></div>
+    <div class="chips" id="decadeChips"></div>
+    <div id="years"></div>
+
+    <div class="summary" id="summary">곡 목록 불러오는 중…</div>
+    <button class="pill green" id="startBtn">시작하기</button>
+    <div class="warn" id="homeWarn"></div>
+  </section>
+
+  <!-- 게임 화면 -->
+  <section id="game" class="screen">
+    <div class="topbar"><span id="roundText"></span><b id="scoreText"></b></div>
+    <div class="play-wrap">
+      <button id="playBtn" aria-label="재생"></button>
+    </div>
+    <div class="segs" id="segs"></div>
+    <div id="progress"></div>
+    <div class="seglabels" id="segLabels"></div>
+    <div class="tries" id="tries"></div>
+    <div class="search">
+      <input id="guess" type="text" placeholder="제목이나 가수" autocomplete="off" autocorrect="off" spellcheck="false">
+      <div id="suggest"></div>
+    </div>
+    <div class="btnrow">
+      <button class="pill outline" id="skipBtn">건너뛰기</button>
+      <button class="pill white" id="submitBtn">제출</button>
+    </div>
+    <div class="warn" id="gameWarn"></div>
+  </section>
+
+  <!-- 정답 공개 -->
+  <section id="reveal" class="screen">
+    <div class="topbar"><span id="revealRound"></span><b id="revealScore"></b></div>
+    <div class="reveal">
+      <img id="revealImg" alt="">
+      <div class="t" id="revealTitle"></div>
+      <div class="a" id="revealArtist"></div>
+      <div class="pts" id="revealPts"></div>
+      <button class="pill outline" id="listenBtn" style="margin-bottom:10px">15초 다시 듣기</button>
+      <button class="pill green" id="nextBtn">다음 곡</button>
+    </div>
+  </section>
+
+  <!-- 결과 -->
+  <section id="result" class="screen">
+    <div class="sub">이번 게임 점수</div>
+    <div class="big" id="finalScore"></div>
+    <div id="resultList"></div>
+    <button class="pill green" id="againBtn" style="margin-top:22px">다시 하기</button>
+    <button class="pill outline" id="homeBtn" style="margin-top:10px">조건 바꾸기</button>
+  </section>
+</main>
+<div id="playerBox"><div id="player"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const CLIPS = [2, 3, 5, 8, 12, 15];              // 기회마다 늘어나는 클립 길이(초)
+const POINTS = [1000, 800, 600, 400, 300, 200];  // 몇 번째에 맞혔는지에 따른 점수
+const ROUNDS = 10;
+const GENRES = [['kpop', 'K-pop'], ['ballad', '발라드'], ['pop', 'POP'], ['metal', 'Metal']];
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  skip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7z"/><path d="M19 5v14"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  half: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M3 20c0-3.3 2.7-6 6-6"/><path d="M15 17l2 2 4-4"/></svg>',
+};
+
+// ── 상태 ──
+let SONGS = [], ARTISTS = {}, fuse;
+const sel = { genres: new Set(), years: new Set() };
+let game = null;     // { list, i, score, tries, results }
+let picked = null;   // 자동완성에서 고른 곡
+let player, playerReady = false, unlocked = false;
+let clip = null;     // { len, startedAt, timer }
+let watchdog = null;
+
+// ── 곡 목록 불러오기 ──
+fetch('data/songs.json').then((r) => r.json()).then((data) => {
+  SONGS = data.songs;
+  ARTISTS = data.artists;
+  const items = SONGS.map((s) => ({
+    s, title: s.title, artist: s.artist, aliases: s.aliases,
+    artistAliases: s.artist.split(/\s*&\s*/).flatMap((a) => ARTISTS[a] || []),
+  }));
+  fuse = new Fuse(items, {
+    keys: [{ name: 'title', weight: 2 }, { name: 'aliases', weight: 1.5 }, 'artist', 'artistAliases'],
+    threshold: 0.35, ignoreLocation: true,
+  });
+  loadSettings();
+  renderHome();
+}).catch(() => { $('summary').textContent = '곡 목록을 불러오지 못했어요. 새로고침해 주세요.'; });
+
+// ── 시작 화면 ──
+function decadeOf(y) { return Math.floor(y / 10) * 10; }
+function decadeLabel(d) { return `${String(d).slice(2)}년대`; }
+function yearsWithSongs() { return [...new Set(SONGS.map((s) => s.year))].sort((a, b) => a - b); }
+
+function filtered() {
+  return SONGS.filter((s) =>
+    (sel.genres.size === 0 || s.genres.some((g) => sel.genres.has(g))) &&
+    (sel.years.size === 0 || sel.years.has(s.year)));
+}
+
+function chip(label, cls, onClick) {
+  const b = document.createElement('button');
+  b.className = 'chip ' + cls;
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function renderHome() {
+  const g = $('genreChips'); g.innerHTML = '';
+  for (const [key, label] of GENRES) {
+    g.appendChild(chip(label, sel.genres.has(key) ? 'on' : '', () => {
+      sel.genres.has(key) ? sel.genres.delete(key) : sel.genres.add(key);
+      renderHome();
+    }));
+  }
+
+  const years = yearsWithSongs();
+  const decades = [...new Set(years.map(decadeOf))];
+  const d = $('decadeChips'); d.innerHTML = '';
+  const yb = $('years'); yb.innerHTML = '';
+  for (const dec of decades) {
+    const ys = years.filter((y) => decadeOf(y) === dec);
+    const n = ys.filter((y) => sel.years.has(y)).length;
+    const state = n === 0 ? '' : n === ys.length ? 'on' : 'part';
+    // 연대 칩은 그 10년의 연도를 한꺼번에 켜고 끈다
+    d.appendChild(chip(decadeLabel(dec) + (state === 'part' ? ' 일부' : ''), state, () => {
+      if (state === 'on') ys.forEach((y) => sel.years.delete(y));
+      else ys.forEach((y) => sel.years.add(y));
+      renderHome();
+    }));
+    const row = document.createElement('div');
+    row.className = 'decade-row';
+    row.innerHTML = `<div class="small">${decadeLabel(dec)}</div>`;
+    const c = document.createElement('div'); c.className = 'chips';
+    for (const y of ys) {
+      c.appendChild(chip(String(y), 'year ' + (sel.years.has(y) ? 'on' : ''), () => {
+        sel.years.has(y) ? sel.years.delete(y) : sel.years.add(y);
+        renderHome();
+      }));
+    }
+    row.appendChild(c);
+    yb.appendChild(row);
+  }
+
+  const list = filtered();
+  const gText = sel.genres.size ? GENRES.filter(([k]) => sel.genres.has(k)).map(([, l]) => l).join(', ') : '모든 장르';
+  const yText = sel.years.size ? describeYears() : '모든 연도';
+  $('summary').innerHTML = `<div class="small" style="margin-bottom:3px">선택한 조건</div>${esc(yText)} · ${esc(gText)} · <b>${list.length}곡</b>`;
+  $('homeWarn').textContent = '';
+  saveSettings();
+}
+
+// 선택된 연도를 "90년대, 2021, 2023" 처럼 줄여서 보여준다
+function describeYears() {
+  const years = yearsWithSongs();
+  const parts = [];
+  for (const dec of [...new Set(years.map(decadeOf))]) {
+    const ys = years.filter((y) => decadeOf(y) === dec);
+    const on = ys.filter((y) => sel.years.has(y));
+    if (on.length === ys.length) parts.push(decadeLabel(dec));
+    else parts.push(...on.map(String));
+  }
+  return parts.join(', ');
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function saveSettings() {
+  localStorage.setItem('gm.sel', JSON.stringify({ genres: [...sel.genres], years: [...sel.years] }));
+}
+function loadSettings() {
+  try {
+    const v = JSON.parse(localStorage.getItem('gm.sel') || '{}');
+    (v.genres || []).forEach((g) => sel.genres.add(g));
+    (v.years || []).forEach((y) => sel.years.add(y));
+  } catch {}
+}
+
+$('yearToggle').onclick = () => {
+  const open = $('years').classList.toggle('open');
+  $('yearToggle').textContent = open ? '연도 접기' : '연도별로 고르기';
+};
+
+$('startBtn').onclick = () => {
+  const list = filtered();
+  if (list.length === 0) { $('homeWarn').textContent = '조건에 맞는 곡이 없어요. 장르나 연도를 더 골라 주세요.'; return; }
+  if (!playerReady) { $('homeWarn').textContent = '플레이어를 준비하는 중이에요. 잠시 뒤 다시 눌러 주세요.'; return; }
+  startGame(list);
+};
+
+// ── 게임 진행 ──
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function startGame(list) {
+  game = { list: shuffle([...list]).slice(0, ROUNDS), i: 0, score: 0, results: [] };
+  // 아이폰은 첫 소리를 내려면 사용자 터치가 필요하다. 시작 버튼 터치 때 음소거 상태로 한 번 재생해 잠금을 푼다
+  if (!unlocked) unlock();
+  startRound();
+}
+
+function startRound() {
+  game.tries = [];
+  picked = null;
+  stopClip();
+  $('guess').value = '';
+  $('suggest').innerHTML = '';
+  $('gameWarn').textContent = '';
+  show('game');
+  renderGame();
+}
+
+function cur() { return game.list[game.i]; }
+function step() { return game.tries.length; }   // 지금 몇 번째 기회인지 (0부터)
+
+function renderGame() {
+  $('roundText').textContent = `${game.i + 1} / ${game.list.length}곡`;
+  $('scoreText').textContent = `${game.score.toLocaleString()}점`;
+  const segs = $('segs'), labels = $('segLabels');
+  segs.innerHTML = ''; labels.innerHTML = '';
+  CLIPS.forEach((len, k) => {
+    const s = document.createElement('div');
+    s.className = 'seg' + (k < step() ? ' open' : k === step() ? ' now' : '');
+    segs.appendChild(s);
+    const l = document.createElement('span');
+    l.textContent = k === 0 ? `${len}초` : k === CLIPS.length - 1 ? `${len}초` : len;
+    if (k === step()) l.className = 'now';
+    labels.appendChild(l);
+  });
+  const next = CLIPS[step() + 1];
+  $('skipBtn').textContent = next ? `건너뛰기 +${next - CLIPS[step()]}초` : '포기하기';
+  $('tries').innerHTML = game.tries.map((t) =>
+    `<div class="try ${t.kind}">${ICON[t.kind === 'skip' ? 'skip' : t.kind === 'partial' ? 'half' : 'x']}${esc(t.text)}</div>`).join('');
+  setPlayIcon('play');
+}
+
+function setPlayIcon(kind) {
+  const b = $('playBtn');
+  b.innerHTML = ICON[kind === 'playing' ? 'pause' : 'play'];
+  b.classList.toggle('loading', kind === 'loading');
+  b.classList.toggle('playing', kind === 'playing');
+}
+
+$('playBtn').onclick = () => {
+  if (clip) { stopClip(); return; }
+  playClip(cur().id, CLIPS[step()]);
+};
+
+function giveUpOrNext(kind, text) {
+  game.tries.push({ kind, text });
+  if (game.tries.length >= CLIPS.length) { finishRound(false); return; }
+  stopClip();
+  picked = null;
+  $('guess').value = '';
+  $('suggest').innerHTML = '';
+  renderGame();
+}
+
+$('skipBtn').onclick = () => giveUpOrNext('skip', '건너뜀');
+
+$('submitBtn').onclick = () => {
+  if (!picked) {
+    const top = fuse && $('guess').value.trim() ? fuse.search($('guess').value.trim())[0] : null;
+    if (!top) { $('gameWarn').textContent = '목록에서 곡을 골라 주세요.'; return; }
+    picked = top.item.s;
+  }
+  const answer = cur();
+  const g = picked;
+  if (g.id === answer.id) { finishRound(true); return; }
+  const sameArtist = g.artist.split(/\s*&\s*/)[0] === answer.artist.split(/\s*&\s*/)[0];
+  giveUpOrNext(sameArtist ? 'partial' : 'wrong', `${g.title} - ${g.artist}` + (sameArtist ? ' · 가수는 맞음' : ''));
+};
+
+// ── 자동완성 ──
+$('guess').oninput = () => {
+  picked = null;
+  $('gameWarn').textContent = '';
+  const q = $('guess').value.trim();
+  const box = $('suggest');
+  box.innerHTML = '';
+  if (!q || !fuse) return;
+  for (const { item } of fuse.search(q).slice(0, 5)) {
+    const b = document.createElement('button');
+    b.innerHTML = `${esc(item.title)} <span>· ${esc(item.artist)}</span>`;
+    b.onclick = () => {
+      picked = item.s;
+      $('guess').value = `${item.title} - ${item.artist}`;
+      box.innerHTML = '';
+      $('guess').blur();
+    };
+    box.appendChild(b);
+  }
+};
+
+// ── 정답 공개 / 결과 ──
+function finishRound(correct) {
+  stopClip();
+  const s = cur();
+  const pts = correct ? POINTS[step()] : 0;
+  game.score += pts;
+  game.results.push({ s, pts });
+  $('revealRound').textContent = `${game.i + 1} / ${game.list.length}곡`;
+  $('revealScore').textContent = `${game.score.toLocaleString()}점`;
+  $('revealImg').src = `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`;
+  $('revealTitle').textContent = s.title;
+  $('revealArtist').textContent = `${s.artist} · ${s.year}`;
+  const p = $('revealPts');
+  p.textContent = correct ? `+${pts.toLocaleString()}점 · ${CLIPS[step()]}초 만에 정답` : '아쉬워요. 0점';
+  p.className = 'pts' + (correct ? '' : ' zero');
+  $('nextBtn').textContent = game.i + 1 < game.list.length ? '다음 곡' : '결과 보기';
+  show('reveal');
+}
+
+$('listenBtn').onclick = () => { if (clip) stopClip(); else playClip(cur().id, 15); };
+
+$('nextBtn').onclick = () => {
+  stopClip();
+  game.i++;
+  if (game.i < game.list.length) startRound();
+  else showResult();
+};
+
+function showResult() {
+  $('finalScore').textContent = `${game.score.toLocaleString()}점`;
+  $('resultList').innerHTML = game.results.map(({ s, pts }) => `
+    <div class="result-row">
+      <img src="https://i.ytimg.com/vi/${s.id}/default.jpg" alt="">
+      <div class="info"><div>${esc(s.title)}</div><div class="small">${esc(s.artist)} · ${s.year}</div></div>
+      <div class="p ${pts ? '' : 'zero'}">${pts ? '+' + pts.toLocaleString() : '0'}</div>
+    </div>`).join('');
+  show('result');
+}
+
+$('againBtn').onclick = () => startGame(filtered());
+$('homeBtn').onclick = () => { show('home'); renderHome(); };
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === id));
+  window.scrollTo(0, 0);
+}
+
+// ── YouTube 플레이어 ──
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('player', {
+    playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, origin: location.origin },
+    events: {
+      onReady: () => { playerReady = true; },
+      onStateChange: onState,
+      onError: (e) => {
+        clearTimeout(watchdog);
+        clip = null;
+        setPlayIcon('play');
+        $('gameWarn').textContent = `이 곡은 재생할 수 없어요 (오류 ${e.data}). 건너뛰기를 눌러 주세요.`;
+      },
+    },
+  });
+};
+
+// 음소거로 잠깐 재생했다 멈춰서 아이폰의 소리 잠금을 푼다 (테스트 페이지에서 확인한 방식 A)
+function unlock() {
+  unlocked = 'pending';
+  player.mute();
+  player.cueVideoById({ videoId: game.list[0].id, startSeconds: 0 });
+}
+
+function onState(e) {
+  const S = YT.PlayerState;
+  if (unlocked === 'pending') {
+    if (e.data === S.CUED) player.playVideo();
+    else if (e.data === S.PLAYING) { player.pauseVideo(); player.unMute(); unlocked = true; }
+    return;
+  }
+  if (!clip) return;
+  if (e.data === S.CUED) player.playVideo();
+  else if (e.data === S.PLAYING) {
+    clearTimeout(watchdog);
+    clip.startedAt = performance.now();
+    setPlayIcon('playing');
+    animateProgress();
+  } else if (e.data === S.ENDED) {
+    clip = null;
+    setPlayIcon('play');
+    $('progress').style.width = '0';
+  }
+}
+
+// 끝 지점을 지정해 불러온 뒤 재생하면 플레이어가 정확히 그 지점에서 멈춘다
+function playClip(videoId, len) {
+  if (!playerReady) return;
+  $('gameWarn').textContent = '';
+  if (unlocked !== true) { player.unMute(); unlocked = true; }
+  clip = { len, startedAt: 0 };
+  setPlayIcon('loading');
+  player.unMute();
+  player.cueVideoById({ videoId, startSeconds: 0, endSeconds: len });
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    if (clip && !clip.startedAt) {
+      clip = null;
+      setPlayIcon('play');
+      $('gameWarn').textContent = '재생이 시작되지 않았어요. 다시 눌러 주세요.';
+    }
+  }, 5000);
+}
+
+function stopClip() {
+  clearTimeout(watchdog);
+  if (clip && player && player.pauseVideo) player.pauseVideo();
+  clip = null;
+  if ($('playBtn')) setPlayIcon('play');
+  $('progress').style.width = '0';
+}
+
+// 재생 중 진행선: 전체 막대 폭을 15초로 보고 늘어난다
+function animateProgress() {
+  const total = CLIPS[CLIPS.length - 1];
+  const tick = () => {
+    if (!clip || !clip.startedAt) return;
+    const t = Math.min((performance.now() - clip.startedAt) / 1000, clip.len);
+    $('progress').style.width = `${(t / total) * 100}%`;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
