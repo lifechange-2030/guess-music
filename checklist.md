@@ -13,7 +13,7 @@
   - [ ] 무음 오디오가 YouTube 소리를 끊지 않는가
   - [ ] '플레이어가 멈춤' 방식의 0.1초 정확도
 - [x] Suyooo 방식 반영: endSeconds로 끊기, 잠금화면 제목 가리기, Fuse.js 자동완성
-- [ ] GitHub Pages에 올려서 아이폰에서 열기
+- [x] GitHub Pages에 올리기 (https://lifechange-2030.github.io/guess-music/test/)
 
 ## 2단계: 본 게임 (테스트 결과 보고 확정)
 - [ ] 곡 목록(한국어 제목·가수 + YouTube ID) 만들기
