@@ -186,7 +186,7 @@ const $ = (id) => document.getElementById(id);
 const CLIPS = [2, 3, 5, 8, 12, 15];              // 기회마다 늘어나는 클립 길이(초)
 const POINTS = [1000, 800, 600, 400, 300, 200];  // 몇 번째에 맞혔는지에 따른 점수
 const ROUNDS = 10;
-const GENRES = [['kpop', 'K-pop'], ['ballad', '발라드'], ['pop', 'POP'], ['metal', 'Metal']];
+const GENRES = [['kpop', 'K-pop'], ['ballad', '발라드'], ['pop', 'POP'], ['metal', 'Metal'], ['kids', '동요']];
 const ICON = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
@@ -223,13 +223,17 @@ fetch('data/songs.json').then((r) => r.json()).then((data) => {
 // ── 시작 화면 ──
 function decadeOf(y) { return Math.floor(y / 10) * 10; }
 function decadeLabel(d) { return `${String(d).slice(2)}년대`; }
-function yearsWithSongs() { return [...new Set(SONGS.map((s) => s.year))].sort((a, b) => a - b); }
+// 동요는 연도가 없어서(0) 연도 칩에서 뺀다
+function yearsWithSongs() { return [...new Set(SONGS.map((s) => s.year).filter((y) => y))].sort((a, b) => a - b); }
+function yearText(s) { return s.year ? ` · ${s.year}` : ''; }
 
 function filtered() {
   const blocked = new Set(JSON.parse(localStorage.getItem('gm.blocked') || '[]'));
+  // 동요는 동요를 골랐을 때만 나오고, 연도가 없어서 연도 조건과 상관없이 나온다
   return SONGS.filter((s) => !blocked.has(s.id) &&
+    (!s.genres.includes('kids') || sel.genres.has('kids')) &&
     (sel.genres.size === 0 || s.genres.some((g) => sel.genres.has(g))) &&
-    (sel.years.size === 0 || sel.years.has(s.year)));
+    (sel.years.size === 0 || !s.year || sel.years.has(s.year)));
 }
 
 function chip(label, cls, onClick) {
@@ -278,7 +282,7 @@ function renderHome() {
   }
 
   const list = filtered();
-  const gText = sel.genres.size ? GENRES.filter(([k]) => sel.genres.has(k)).map(([, l]) => l).join(', ') : '모든 장르';
+  const gText = sel.genres.size ? GENRES.filter(([k]) => sel.genres.has(k)).map(([, l]) => l).join(', ') : '동요 뺀 모든 장르';
   const yText = sel.years.size ? describeYears() : '모든 연도';
   const played = playedIds();
   const left = list.filter((s) => !played.has(s.id)).length;
@@ -428,7 +432,8 @@ $('submitBtn').onclick = () => {
   const answer = cur();
   const g = picked;
   if (g.id === answer.id) { finishRound(true); return; }
-  const sameArtist = g.artist.split(/\s*&\s*/)[0] === answer.artist.split(/\s*&\s*/)[0];
+  // 동요는 가수가 모두 '동요'라서 '가수는 맞음'을 알려 주지 않는다
+  const sameArtist = !answer.genres.includes('kids') && g.artist.split(/\s*&\s*/)[0] === answer.artist.split(/\s*&\s*/)[0];
   giveUpOrNext(sameArtist ? 'partial' : 'wrong', `${g.title} - ${g.artist}` + (sameArtist ? ' · 가수는 맞음' : ''));
 };
 
@@ -465,7 +470,7 @@ function finishRound(correct) {
   $('revealScore').textContent = `${game.score.toLocaleString()}점`;
   $('revealImg').style.backgroundImage = `url(https://i.ytimg.com/vi/${s.id}/hqdefault.jpg)`;
   $('revealTitle').textContent = s.title;
-  $('revealArtist').textContent = `${s.artist} · ${s.year}`;
+  $('revealArtist').textContent = s.artist + yearText(s);
   const p = $('revealPts');
   p.textContent = correct ? `+${pts.toLocaleString()}점 · ${CLIPS[step()]}초 만에 정답` : '아쉬워요. 0점';
   p.className = 'pts' + (correct ? '' : ' zero');
@@ -487,7 +492,7 @@ function showResult() {
   $('resultList').innerHTML = game.results.map(({ s, pts }) => `
     <div class="result-row">
       <div class="art" style="background-image:url(https://i.ytimg.com/vi/${s.id}/default.jpg)"></div>
-      <div class="info"><div>${esc(s.title)}</div><div class="small">${esc(s.artist)} · ${s.year}</div></div>
+      <div class="info"><div>${esc(s.title)}</div><div class="small">${esc(s.artist)}${yearText(s)}</div></div>
       <div class="p ${pts ? '' : 'zero'}">${pts ? '+' + pts.toLocaleString() : '0'}</div>
     </div>`).join('');
   show('result');

@@ -1,6 +1,7 @@
 # 멜론 연간차트(K-pop)에서 발매 연도별 상위 곡을 골라 seed.csv와 artists.csv에 더하는 스크립트
 """
 사용법: python tools/import_melon.py 2020 2025 30
+  - 연간차트가 아직 없는 해(올해)는 국내 월간차트를 모아서 쓴다.
   - 차트 연도 2020~2025의 연간차트 100위까지 모은 뒤, 발매 연도가 2020~2025인 곡만
     발매 연도별로 차트 순위가 높은 순서로 30곡씩 고른다 (이미 seed에 있는 곡은 건너뛴다).
   - 오래된 곡이 몇 년씩 차트에 남아 있어서, 차트 연도가 아니라 멜론 곡 정보의 발매일로 연도를 정한다.
@@ -26,7 +27,8 @@ def get(url, key):
         return f.read_text(encoding="utf-8")
     time.sleep(0.3)
     text = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20).read().decode("utf-8")
-    f.write_text(text, encoding="utf-8")
+    if key.startswith("song_") or "playSong" in text:  # 아직 안 나온 차트(빈 페이지)는 기억하지 않는다
+        f.write_text(text, encoding="utf-8")
     return text
 
 
@@ -58,6 +60,28 @@ def split_name(a):
     return [m.group(1).strip(), m.group(2).strip()] if m else [a.strip()]
 
 
+def add_monthly(year, best):
+    """연간차트가 아직 없는 해(올해)는 국내 월간차트 100위를 달마다 모아,
+    여러 달 오래 높이 있었던 곡이 앞에 오도록 (101 - 순위)를 더한 점수 순서를 순위로 쓴다."""
+    score, info = {}, {}
+    for m in range(1, 13):
+        ym = f"{year}{m:02d}"
+        url = f"https://www.melon.com/chart/month/index.htm?classCd=DM0000&moved=Y&rankMonth={ym}"
+        h = get(url, f"month_{ym}")
+        rows = h.split('<tr class="lst')[1:]
+        for rank, row in enumerate(rows, 1):
+            m1 = re.search(r'title="(.*?) 곡 선택"[^>]*value="(\d+)"', row)
+            a = re.search(r'class="ellipsis rank02">(.*?)<span class="checkEllipsis"', row, re.S)
+            if not m1 or not a:
+                continue
+            sid = m1.group(2)
+            score[sid] = score.get(sid, 0) + 101 - rank
+            info[sid] = (unesc(m1.group(1)), [unesc(x) for x in re.findall(r">([^<]+)</a>", a.group(1))])
+    for rank, sid in enumerate(sorted(score, key=lambda k: -score[k]), 1):
+        if sid not in best or rank < best[sid]["rank"]:
+            best[sid] = {"id": sid, "title": info[sid][0], "artists": info[sid][1], "rank": rank}
+
+
 def main(y1, y2, per_year):
     # 이미 있는 가수 이름·별칭 → 대표 이름
     canon, artist_lines = {}, (DATA / "artists.csv").read_text(encoding="utf-8").splitlines()
@@ -83,6 +107,8 @@ def main(y1, y2, per_year):
         for rank, ((sid, title), artists) in enumerate(zip(songs, arts), 1):
             if sid not in best or rank < best[sid]["rank"]:
                 best[sid] = {"id": sid, "title": unesc(title), "artists": artists, "rank": rank}
+        if not songs:
+            add_monthly(cy, best)
 
     # 발매일·장르
     for s in best.values():

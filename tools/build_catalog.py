@@ -260,11 +260,24 @@ def main():
             songs.append({"genres": row[0].split(","), "year": int(row[1]), "artist": row[2],
                           "title": row[3], "title_aliases": aliases})
 
+    # 자동 검색이 못 찾거나 틀리는 곡은 data/videos.csv(가수|제목|영상 ID)에 영상을 직접 적어 둔다
+    fixed = {}
+    if (DATA / "videos.csv").exists():
+        with open(DATA / "videos.csv", encoding="utf-8") as f:
+            for row in list(csv.reader(f, delimiter="|"))[1:]:
+                if len(row) >= 3:
+                    fixed[(row[0], row[1])] = row[2].strip()
+
     out, missing = [], []
     for i, s in enumerate(songs, 1):
         a_aliases = artists.get(re.split(r"\s*&\s*", s["artist"])[0], [])
         try:
-            hit = find_song(s, a_aliases)
+            vid = fixed.get((s["artist"], s["title"]))
+            if vid:
+                oe = oembed(vid)
+                hit = {"id": vid, "yt_title": oe.get("title", ""), "author": oe.get("author", ""), "album": ""} if oe["ok"] else None
+            else:
+                hit = find_song(s, a_aliases)
         except Exception as e:
             hit, err = None, repr(e)
         else:
