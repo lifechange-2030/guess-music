@@ -8,6 +8,10 @@
 <meta name="theme-color" content="#121212">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="노래 맞히기">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>노래 맞히기</title>
 <style>
   :root {
@@ -276,7 +280,10 @@ function renderHome() {
   const list = filtered();
   const gText = sel.genres.size ? GENRES.filter(([k]) => sel.genres.has(k)).map(([, l]) => l).join(', ') : '모든 장르';
   const yText = sel.years.size ? describeYears() : '모든 연도';
-  $('summary').innerHTML = `<div class="small" style="margin-bottom:3px">선택한 조건</div>${esc(yText)} · ${esc(gText)} · <b>${list.length}곡</b>`;
+  const played = playedIds();
+  const left = list.filter((s) => !played.has(s.id)).length;
+  const leftText = left < list.length ? `<div class="small" style="margin-top:3px">아직 안 나온 곡 ${left}곡${left === 0 ? ' · 시작하면 처음부터 다시 섞어요' : ''}</div>` : '';
+  $('summary').innerHTML = `<div class="small" style="margin-bottom:3px">선택한 조건</div>${esc(yText)} · ${esc(gText)} · <b>${list.length}곡</b>${leftText}`;
   $('homeWarn').textContent = '';
   saveSettings();
 }
@@ -325,8 +332,23 @@ function shuffle(a) {
   return a;
 }
 
+// 앱을 연 동안 이미 나온 곡 (새로고침해도 탭을 닫기 전까지 유지)
+function playedIds() { return new Set(JSON.parse(sessionStorage.getItem('gm.played') || '[]')); }
+function markPlayed(id) {
+  const p = playedIds(); p.add(id);
+  sessionStorage.setItem('gm.played', JSON.stringify([...p]));
+}
+
 function startGame(list) {
-  game = { list: shuffle([...list]).slice(0, ROUNDS), i: 0, score: 0, results: [] };
+  const played = playedIds();
+  let fresh = list.filter((s) => !played.has(s.id));
+  if (fresh.length === 0) {
+    // 이 조건의 곡을 다 들었으면 이 곡들만 기억에서 지우고 처음부터 다시 섞는다
+    const ids = new Set(list.map((s) => s.id));
+    sessionStorage.setItem('gm.played', JSON.stringify([...played].filter((id) => !ids.has(id))));
+    fresh = list;
+  }
+  game = { list: shuffle([...fresh]).slice(0, ROUNDS), i: 0, score: 0, results: [] };
   // 아이폰은 첫 소리를 내려면 사용자 터치가 필요하다. 시작 버튼 터치 때 음소거 상태로 한 번 재생해 잠금을 푼다
   if (!unlocked) unlock();
   startRound();
@@ -389,7 +411,11 @@ function giveUpOrNext(kind, text) {
   renderGame();
 }
 
-$('skipBtn').onclick = () => giveUpOrNext('skip', '건너뜀');
+$('skipBtn').onclick = () => {
+  giveUpOrNext('skip', '건너뜀');
+  // 기회가 남아 있으면 늘어난 길이로 바로 들려준다 (재생 버튼을 다시 누르지 않아도 되게)
+  if ($('game').classList.contains('on')) playClip(cur().id, CLIPS[step()]);
+};
 // 모르는 곡: 남은 기회를 쓰지 않고 바로 정답을 보여 준다 (0점)
 $('dunnoBtn').onclick = () => finishRound(false);
 
@@ -432,6 +458,7 @@ function finishRound(correct) {
   stopClip();
   const s = cur();
   const pts = correct ? POINTS[step()] : 0;
+  markPlayed(s.id);
   game.score += pts;
   game.results.push({ s, pts });
   $('revealRound').textContent = `${game.i + 1} / ${game.list.length}곡`;
@@ -502,7 +529,7 @@ function replaceBrokenSong(code) {
   const bad = cur();
   const blocked = JSON.parse(localStorage.getItem('gm.blocked') || '[]');
   if (!blocked.includes(bad.id)) localStorage.setItem('gm.blocked', JSON.stringify([...blocked, bad.id]));
-  const used = new Set(game.list.map((s) => s.id));
+  const used = new Set([...game.list.map((s) => s.id), ...playedIds()]);
   const spare = shuffle(filtered().filter((s) => !used.has(s.id)))[0];
   if (spare && game.tries.length === 0) {
     game.list[game.i] = spare;
