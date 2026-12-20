@@ -431,11 +431,44 @@ $('submitBtn').onclick = () => {
   }
   const answer = cur();
   const g = picked;
-  if (g.id === answer.id) { finishRound(true); return; }
+  if (g.id === answer.id) { finishRound(true); playSound('correct'); return; }
   // 동요는 가수가 모두 '동요'라서 '가수는 맞음'을 알려 주지 않는다
   const sameArtist = !answer.genres.includes('kids') && g.artist.split(/\s*&\s*/)[0] === answer.artist.split(/\s*&\s*/)[0];
   giveUpOrNext(sameArtist ? 'partial' : 'wrong', `${g.title} - ${g.artist}` + (sameArtist ? ' · 가수는 맞음' : ''));
+  playSound('wrong');
 };
+
+// ── 정답·오답 효과음 ──
+// 음표([주파수, 시작 초, 길이 초])로 짧은 WAV를 만든다. Web Audio로 바로 내면 아이폰 무음 모드에서 안 들려서 <audio>로 튼다
+function makeSound(notes, volume) {
+  const rate = 22050;
+  const n = Math.ceil(Math.max(...notes.map(([, at, len]) => at + len)) * rate);
+  const v = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  text(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    let x = 0;
+    for (const [freq, at, len] of notes) {
+      const t = i / rate - at;
+      if (t < 0 || t >= len) continue;
+      const w = 2 * Math.PI * freq * t;
+      x += (Math.sin(w) + 0.3 * Math.sin(2 * w) + 0.15 * Math.sin(3 * w)) * Math.min(1, t / 0.008) * (1 - t / len) ** 2;
+    }
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x * volume)) * 32767, true);
+  }
+  return new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' })));
+}
+const SOUND = {
+  correct: makeSound([[784, 0, 0.25], [1047, 0.12, 0.6]], 0.45),   // 딩동 (올라가는 두 음)
+  wrong: makeSound([[220, 0, 0.22], [165, 0.18, 0.45]], 0.6),      // 뚜둥 (내려가는 낮은 두 음)
+};
+function playSound(name) {
+  SOUND[name].currentTime = 0;
+  SOUND[name].play().catch(() => {});
+}
 
 // ── 자동완성 ──
 $('guess').oninput = () => {
