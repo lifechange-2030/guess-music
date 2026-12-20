@@ -421,7 +421,7 @@ $('skipBtn').onclick = () => {
   if ($('game').classList.contains('on')) playClip(cur().id, CLIPS[step()]);
 };
 // 모르는 곡: 남은 기회를 쓰지 않고 바로 정답을 보여 준다 (0점)
-$('dunnoBtn').onclick = () => finishRound(false);
+$('dunnoBtn').onclick = () => { finishRound(false); playSound('wrong'); };
 
 $('submitBtn').onclick = () => {
   if (!picked) {
